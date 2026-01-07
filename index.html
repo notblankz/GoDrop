@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LAN Drop Zone</title>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: 2rem auto; padding: 1rem; }
+        
+        /* Upload Section */
+        .upload-box { border: 2px dashed #007bff; padding: 2rem; text-align: center; border-radius: 8px; background: #f9f9f9; }
+        .upload-box.dragover { background: #e0f0ff; border-color: #0056b3; }
+        
+        /* File List Section */
+        .file-list { margin-top: 2rem; }
+        .file-item { 
+            display: flex; justify-content: space-between; align-items: center; 
+            padding: 10px; border-bottom: 1px solid #eee; 
+        }
+        .file-item:hover { background-color: #f8f8f8; }
+        .download-btn { 
+            text-decoration: none; background: #28a745; color: white; 
+            padding: 5px 15px; border-radius: 4px; font-size: 0.9rem; 
+        }
+        progress { width: 100%; display: none; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <h1>LAN File Exchange</h1>
+
+    <div class="upload-box" id="dropZone">
+        <h3>Send to Server</h3>
+        <input type="file" id="fileInput">
+        <button onclick="uploadFile()">Upload</button>
+        <progress id="progressBar" value="0" max="100"></progress>
+        <div id="status"></div>
+    </div>
+
+    <div class="file-list">
+        <h3>Available Files (on Server)</h3>
+        <button onclick="loadFiles()">Refresh List</button>
+        <div id="fileContainer"></div>
+    </div>
+
+    <script>
+        // --- UPLOAD LOGIC ---
+        const dropZone = document.getElementById('dropZone');
+        
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            document.getElementById('fileInput').files = e.dataTransfer.files;
+            uploadFile(); // Auto upload on drop
+        });
+
+        function uploadFile() {
+            const file = document.getElementById('fileInput').files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append("myFile", file);
+
+            const xhr = new XMLHttpRequest();
+            const progressBar = document.getElementById('progressBar');
+            const status = document.getElementById('status');
+
+            progressBar.style.display = 'block';
+            
+            xhr.upload.onprogress = (e) => {
+                if (e.lengthComputable) {
+                    progressBar.value = (e.loaded / e.total) * 100;
+                    status.innerText = `Uploading: ${Math.round(progressBar.value)}%`;
+                }
+            };
+
+            xhr.onload = () => {
+                if (xhr.status === 200) {
+                    status.innerText = "Upload Complete!";
+                    loadFiles(); // Refresh the list automatically
+                } else {
+                    status.innerText = "Error";
+                }
+            };
+            
+            xhr.open("POST", "/upload");
+            xhr.send(formData);
+        }
+
+        // --- DOWNLOAD LOGIC ---
+        function loadFiles() {
+            fetch('/files')
+                .then(response => response.json())
+                .then(files => {
+                    const container = document.getElementById('fileContainer');
+                    container.innerHTML = ""; // Clear list
+                    
+                    if (!files || files.length === 0) {
+                        container.innerHTML = "<p>No files found.</p>";
+                        return;
+                    }
+
+                    files.forEach(fileName => {
+                        const div = document.createElement('div');
+                        div.className = 'file-item';
+                        div.innerHTML = `
+                            <span>${fileName}</span>
+                            <a href="/download/${encodeURIComponent(fileName)}" class="download-btn" download>Download</a>
+                        `;
+                        container.appendChild(div);
+                    });
+                })
+                .catch(err => console.error("Failed to load files", err));
+        }
+
+        // Load files immediately on page open
+        loadFiles();
+    </script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LAN Peer Share</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 2rem; max-width: 800px; margin: 0 auto; background-color: #f4f4f9; }
+        h1 { color: #333; }
+        
+        /* Peer Card Styling */
+        .peer { 
+            background: white; 
+            border: 1px solid #ddd; 
+            padding: 1.5rem; 
+            margin-bottom: 1rem; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            transition: transform 0.2s;
+        }
+        .peer:hover { transform: translateY(-2px); border-color: #bbb; }
+        .peer h3 { margin: 0 0 0.5rem 0; color: #007bff; }
+        .peer p { margin: 0 0 1rem 0; color: #666; font-size: 0.9rem; }
+
+        /* Buttons */
+        button { 
+            cursor: pointer; 
+            padding: 8px 16px; 
+            background: #007bff; 
+            color: white; 
+            border: none; 
+            border-radius: 4px; 
+            font-weight: 500;
+        }
+        button:hover { background: #0056b3; }
+
+        /* File List Styling */
+        .file-list { 
+            margin-top: 1rem; 
+            display: none; 
+            border-top: 1px solid #eee; 
+            padding-top: 1rem;
+        }
+        .file-item { 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+            padding: 8px 0; 
+            border-bottom: 1px solid #f9f9f9; 
+        }
+        .file-item a {
+            text-decoration: none;
+            background: #28a745;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 0.85rem;
+        }
+        .file-item a:hover { background: #218838; }
+        
+        /* Loading/Empty States */
+        .status-msg { color: #777; font-style: italic; }
+        .error-msg { color: #dc3545; }
+    </style>
+</head>
+<body>
+    <h1>Network Devices</h1>
+    <div id="peers" class="status-msg">Scanning for devices...</div>
+
+    <script>
+        // 1. Poll for Peers every 2 seconds
+        setInterval(fetchPeers, 2000);
+        fetchPeers();
+
+        async function fetchPeers() {
+            try {
+                const res = await fetch('/peers');
+                const peers = await res.json();
+                const container = document.getElementById('peers');
+                
+                // If the container is currently showing files for a specific peer, 
+                // we might not want to overwrite it aggressively. 
+                // For simplicity, we only update if we are in "list mode" or simply re-render.
+                // NOTE: A robust app would use React/Vue to avoid closing open menus.
+                
+                if (!peers || peers.length === 0) {
+                    // Only show "No devices" if we haven't rendered anything yet 
+                    // or if the list is genuinely empty.
+                    if (container.innerHTML.includes("Scanning")) {
+                         container.innerHTML = "<p class='status-msg'>No other devices found yet...</p>";
+                    }
+                    return;
+                }
+
+                // We rebuild the list.
+                // To prevent the UI from "flickering" and closing your open file menus,
+                // we would ideally check if the list has changed.
+                // For this simple version, we will just render.
+                
+                // Helper to check if a peer is already rendered to avoid overwriting (optional optimization)
+                // For now, we overwrite to keep code simple.
+                
+                const html = peers.map(p => `
+                    <div class="peer" id="peer-${p.ip.replace(/\./g, '-')}" data-ip="${p.ip}">
+                        <h3>${p.name}</h3>
+                        <p>${p.ip}</p>
+                        <button onclick="browseFiles('${p.ip}', this)">View Files</button>
+                        <div class="file-list"></div>
+                    </div>
+                `).join('');
+                
+                // Only update DOM if the number of peers changed to avoid closing open file lists
+                // (Simple "dirty check" based on string length)
+                if (container.innerHTML.length !== html.length && !container.innerHTML.includes("file-item")) {
+                     container.innerHTML = html;
+                }
+                
+            } catch (err) {
+                console.error("Discovery error:", err);
+            }
+        }
+
+        // 2. Connect to a Peer and ask for their files
+        async function browseFiles(ip, btn) {
+            const peerDiv = btn.closest('.peer');
+            const fileListDiv = peerDiv.querySelector('.file-list');
+            
+            // Toggle visibility
+            if (fileListDiv.style.display === 'block') {
+                fileListDiv.style.display = 'none';
+                btn.innerText = "View Files";
+                return;
+            }
+
+            fileListDiv.style.display = 'block';
+            fileListDiv.innerHTML = '<span class="status-msg">Connecting...</span>';
+            btn.innerText = "Hide Files";
+
+            try {
+                // Fetch directly from the OTHER device
+                const res = await fetch(`http://${ip}:8080/files`);
+                const files = await res.json();
+
+                if (!files || files.length === 0) {
+                    fileListDiv.innerHTML = '<p class="status-msg">No files shared by this device.</p>';
+                    return;
+                }
+
+                fileListDiv.innerHTML = files.map(f => `
+                    <div class="file-item">
+                        <span>📄 ${f}</span>
+                        <a href="http://${ip}:8080/download/${encodeURIComponent(f)}" download>Download</a>
+                    </div>
+                `).join('');
+            } catch (err) {
+                fileListDiv.innerHTML = '<p class="error-msg">Connection failed. Check Firewall on remote device.</p>';
+            }
+        }
+    </script>
+</body>
+</html>
